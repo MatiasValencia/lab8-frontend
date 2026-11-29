@@ -7,9 +7,21 @@ import ListaClientes from './ListaClientes'
 
 afterEach(() => {
   cleanup()
+  vi.unstubAllGlobals()
 })
 
-function renderListaClientes(initialPath = '/clientes') {
+function renderListaClientes(
+  initialPath = '/clientes',
+  apiClients: { id: number; nombre: string; correo: string; telefono: string }[] = [],
+) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => apiClients,
+    }),
+  )
+
   function Harness() {
     const [path, setPath] = useState(initialPath)
     const navigateTo = (destination: string) => setPath(destination)
@@ -38,7 +50,7 @@ describe('ListaClientes', () => {
     const user = userEvent.setup()
     renderListaClientes()
 
-    expect(screen.getByText('Aún no hay clientes')).toBeInTheDocument()
+    expect(await screen.findByText('Aún no hay clientes')).toBeInTheDocument()
     await user.click(screen.getByRole('link', { name: /agregar cliente/i }))
     await user.type(screen.getByLabelText(/nombre del cliente/i), ' Camila Pérez ')
     await user.type(
@@ -54,6 +66,26 @@ describe('ListaClientes', () => {
     expect(screen.getByRole('heading', { name: 'Camila Pérez' })).toBeInTheDocument()
     expect(screen.getByText('camila@example.cl · +56912345678'))
       .toBeInTheDocument()
+  })
+
+  it('carga clientes desde la API y adapta sus campos', async () => {
+    renderListaClientes('/clientes', [
+      {
+        id: 1,
+        nombre: 'Ana Perez',
+        correo: 'ana.perez@example.com',
+        telefono: '+56911111111',
+      },
+    ])
+
+    expect(await screen.findByRole('heading', { name: 'Ana Perez' }))
+      .toBeInTheDocument()
+    expect(screen.getByText('ana.perez@example.com · +56911111111'))
+      .toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringMatching(/\/clientes\/$/),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    )
   })
 
   it('rechaza el formulario vacío y uno parcialmente completo', async () => {

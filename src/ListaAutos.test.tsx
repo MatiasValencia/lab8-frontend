@@ -7,9 +7,21 @@ import ListaAutos from './ListaAutos'
 
 afterEach(() => {
   cleanup()
+  vi.unstubAllGlobals()
 })
 
-function renderListaAutos(initialPath = '/automoviles') {
+function renderListaAutos(
+  initialPath = '/automoviles',
+  apiCars: { id: number; marca: string; modelo: string; anio: number }[] = [],
+) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => apiCars,
+    }),
+  )
+
   function Harness() {
     const [path, setPath] = useState(initialPath)
     const navigateTo = (destination: string) => setPath(destination)
@@ -38,7 +50,7 @@ describe('ListaAutos', () => {
     const user = userEvent.setup()
     renderListaAutos()
 
-    expect(screen.getByText('Aún no hay automóviles')).toBeInTheDocument()
+    expect(await screen.findByText('Aún no hay automóviles')).toBeInTheDocument()
     await user.click(screen.getByRole('link', { name: /agregar automóvil/i }))
     await user.type(screen.getByLabelText(/marca del auto/i), ' Toyota ')
     await user.type(screen.getByLabelText(/modelo del auto/i), ' Corolla ')
@@ -49,6 +61,20 @@ describe('ListaAutos', () => {
     expect(screen.getByRole('heading', { name: 'Toyota Corolla' }))
       .toBeInTheDocument()
     expect(screen.getByText('Año 2024')).toBeInTheDocument()
+  })
+
+  it('carga automóviles desde la API y adapta sus campos', async () => {
+    renderListaAutos('/automoviles', [
+      { id: 2, marca: 'Toyota', modelo: 'Hilux', anio: 2024 },
+    ])
+
+    expect(await screen.findByRole('heading', { name: 'Toyota Hilux' }))
+      .toBeInTheDocument()
+    expect(screen.getByText('Año 2024')).toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringMatching(/\/automoviles\/$/),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    )
   })
 
   it('rechaza el formulario vacío y uno parcialmente completo', async () => {

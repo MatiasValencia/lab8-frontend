@@ -1,4 +1,5 @@
-import { useState, type FormEvent, type MouseEvent } from 'react'
+import { useEffect, useState, type FormEvent, type MouseEvent } from 'react'
+import { API_BASE_URL } from './api'
 import './lista.css'
 
 type Client = {
@@ -6,6 +7,13 @@ type Client = {
   name: string
   email: string
   phone: string
+}
+
+type ApiClient = {
+  id: number
+  nombre: string
+  correo: string
+  telefono: string
 }
 
 type ListaClientesProps = {
@@ -16,11 +24,47 @@ type ListaClientesProps = {
 
 function ListaClientes({ path, onNavigate, navigateTo }: ListaClientesProps) {
   const [clients, setClients] = useState<Client[]>([])
+  const [isLoading, setIsLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
   const isNewClient = path === '/clientes/nuevo'
   const editMatch = path.match(/^\/clientes\/(\d+)\/editar$/)
   const editingClient = editMatch
     ? clients.find((client) => client.id === Number(editMatch[1]))
     : undefined
+
+  useEffect(() => {
+    const controller = new AbortController()
+
+    const loadClients = async () => {
+      try {
+        const response = await fetch(`${API_BASE_URL}/clientes/`, {
+          signal: controller.signal,
+        })
+        if (!response.ok) {
+          throw new Error(`La API respondió con estado ${response.status}`)
+        }
+
+        const apiClients: ApiClient[] = await response.json()
+        setClients(
+          apiClients.map(({ id, nombre, correo, telefono }) => ({
+            id,
+            name: nombre,
+            email: correo,
+            phone: telefono,
+          })),
+        )
+      } catch (error) {
+        if (controller.signal.aborted) return
+        console.error('No se pudieron cargar los clientes desde la API.', error)
+        setLoadError('No se pudieron cargar los clientes. Verifica la conexión con la API e inténtalo de nuevo.')
+      } finally {
+        if (!controller.signal.aborted) setIsLoading(false)
+      }
+    }
+
+    void loadClients()
+    return () => controller.abort()
+  }, [])
 
   const saveClient = (name: string, email: string, phone: string) => {
     if (editingClient) {
@@ -84,7 +128,16 @@ function ListaClientes({ path, onNavigate, navigateTo }: ListaClientesProps) {
         </a>
       </div>
 
-      {clients.length ? (
+      {isLoading ? (
+        <div className="empty-state" role="status">
+          <h2>Cargando clientes…</h2>
+        </div>
+      ) : loadError ? (
+        <div className="empty-state" role="alert">
+          <h2>No se pudo cargar la lista</h2>
+          <p>{loadError}</p>
+        </div>
+      ) : clients.length ? (
         <div className="car-list" aria-label="Clientes registrados">
           {clients.map((client) => (
             <article className="car-row" key={client.id}>
@@ -274,9 +327,9 @@ function ApiDisclaimer() {
     <aside className="disclaimer api-disclaimer" aria-label="Aviso sobre la API">
       <span className="disclaimer-icon" aria-hidden="true">i</span>
       <p>
-        <strong>Conexión pendiente:</strong> las funciones CRUD aún no están
-        conectadas al backend (API); por ahora, los cambios se mantienen solo
-        temporalmente en esta página.
+        <strong>Lectura conectada:</strong> la lista se obtiene desde el backend
+        (API). La creación, edición y eliminación aún no están conectadas y los
+        cambios hechos desde esta página son temporales.
       </p>
     </aside>
   )

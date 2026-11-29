@@ -1,0 +1,12 @@
+{
+  "rewrites": [
+    {
+      "source": "/automoviles/:path*",
+      "destination": "/"
+    },
+    {
+      "source": "/clientes/:path*",
+      "destination": "/"
+    }
+  ]
+}

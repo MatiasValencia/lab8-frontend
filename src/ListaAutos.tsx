@@ -1,4 +1,5 @@
-import { useState, type FormEvent, type MouseEvent } from 'react'
+import { useEffect, useState, type FormEvent, type MouseEvent } from 'react'
+import { API_BASE_URL } from './api'
 import './lista.css'
 
 type Car = {
@@ -6,6 +7,13 @@ type Car = {
   brand: string
   model: string
   year: number
+}
+
+type ApiCar = {
+  id: number
+  marca: string
+  modelo: string
+  anio: number
 }
 
 type ListaAutosProps = {
@@ -16,11 +24,47 @@ type ListaAutosProps = {
 
 function ListaAutos({ path, onNavigate, navigateTo }: ListaAutosProps) {
   const [cars, setCars] = useState<Car[]>([])
+  const [isLoading, setIsLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
   const isNewCar = path === '/automoviles/nuevo'
   const editMatch = path.match(/^\/automoviles\/(\d+)\/editar$/)
   const editingCar = editMatch
     ? cars.find((car) => car.id === Number(editMatch[1]))
     : undefined
+
+  useEffect(() => {
+    const controller = new AbortController()
+
+    const loadCars = async () => {
+      try {
+        const response = await fetch(`${API_BASE_URL}/automoviles/`, {
+          signal: controller.signal,
+        })
+        if (!response.ok) {
+          throw new Error(`La API respondió con estado ${response.status}`)
+        }
+
+        const apiCars: ApiCar[] = await response.json()
+        setCars(
+          apiCars.map(({ id, marca, modelo, anio }) => ({
+            id,
+            brand: marca,
+            model: modelo,
+            year: anio,
+          })),
+        )
+      } catch (error) {
+        if (controller.signal.aborted) return
+        console.error('No se pudieron cargar los automóviles desde la API.', error)
+        setLoadError('No se pudieron cargar los automóviles. Verifica la conexión con la API e inténtalo de nuevo.')
+      } finally {
+        if (!controller.signal.aborted) setIsLoading(false)
+      }
+    }
+
+    void loadCars()
+    return () => controller.abort()
+  }, [])
 
   const saveCar = (brand: string, model: string, year: number) => {
     if (editingCar) {
@@ -80,7 +124,16 @@ function ListaAutos({ path, onNavigate, navigateTo }: ListaAutosProps) {
         </a>
       </div>
 
-      {cars.length ? (
+      {isLoading ? (
+        <div className="empty-state" role="status">
+          <h2>Cargando automóviles…</h2>
+        </div>
+      ) : loadError ? (
+        <div className="empty-state" role="alert">
+          <h2>No se pudo cargar la lista</h2>
+          <p>{loadError}</p>
+        </div>
+      ) : cars.length ? (
         <div className="car-list" aria-label="Automóviles registrados">
           {cars.map((car) => (
             <article className="car-row" key={car.id}>
@@ -233,9 +286,9 @@ function ApiDisclaimer() {
     <aside className="disclaimer api-disclaimer" aria-label="Aviso sobre la API">
       <span className="disclaimer-icon" aria-hidden="true">i</span>
       <p>
-        <strong>Conexión pendiente:</strong> las operaciones CRUD todavía no
-        están conectadas al backend (API). Los cambios se mantienen solo
-        temporalmente en esta página.
+        <strong>Lectura conectada:</strong> la lista se obtiene desde el backend
+        (API). La creación, edición y eliminación aún no están conectadas y los
+        cambios hechos desde esta página son temporales.
       </p>
     </aside>
   )
