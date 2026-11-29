@@ -1,12 +1,13 @@
 # AutoGestión — Frontend del Laboratorio 8
 
-Aplicación de demostración desarrollada con React, TypeScript y Vite para explorar y administrar listas de automóviles y clientes. Las listas se consultan desde la API de Django; agregar, editar y eliminar registros desde el frontend todavía solo modifica el estado local. También permite alternar entre tema claro y oscuro.
+Aplicación de demostración desarrollada con React, TypeScript y Vite para explorar y administrar listas de automóviles y clientes. Las listas y las operaciones de creación, edición y eliminación se conectan con la API de Django. También permite alternar entre tema claro y oscuro.
 
 > Para probar la sección de clientes, utiliza únicamente datos ficticios.
 
 ## Conexión con la API
 
-El frontend consulta `GET /automoviles/` y `GET /clientes/` en
+El frontend consulta `GET /automoviles/` y `GET /clientes/`, y usa `POST`,
+`PUT` y `DELETE` en esos recursos para guardar los cambios. La URL base es
 `https://laboratorio6.onrender.com`. Para usar otra instancia, define
 `VITE_API_URL` en un archivo `.env` local o en las variables de entorno de Vercel.
 El backend debe incluir el origen publicado del frontend en

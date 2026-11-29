@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type MouseEvent } from 'react'
-import { API_BASE_URL } from './api'
+import { API_BASE_URL, requestApi, requestJson } from './api'
 import './lista.css'
 
 type Client = {
@@ -26,6 +26,8 @@ function ListaClientes({ path, onNavigate, navigateTo }: ListaClientesProps) {
   const [clients, setClients] = useState<Client[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
+  const [isSaving, setIsSaving] = useState(false)
+  const [mutationError, setMutationError] = useState('')
   const isNewClient = path === '/clientes/nuevo'
   const editMatch = path.match(/^\/clientes\/(\d+)\/editar$/)
   const editingClient = editMatch
@@ -66,25 +68,47 @@ function ListaClientes({ path, onNavigate, navigateTo }: ListaClientesProps) {
     return () => controller.abort()
   }, [])
 
-  const saveClient = (name: string, email: string, phone: string) => {
-    if (editingClient) {
-      setClients((currentClients) =>
-        currentClients.map((client) =>
-          client.id === editingClient.id
-            ? { ...client, name, email, phone }
-            : client,
-        ),
+  const saveClient = async (name: string, email: string, phone: string) => {
+    setIsSaving(true)
+    setMutationError('')
+    const payload = { nombre: name, correo: email, telefono: phone }
+
+    try {
+      const savedClient = await requestJson<ApiClient>(
+        editingClient
+          ? `/clientes/${editingClient.id}/`
+          : '/clientes/',
+        {
+          method: editingClient ? 'PUT' : 'POST',
+          body: JSON.stringify(payload),
+        },
       )
-    } else {
-      setClients((currentClients) => [
-        ...currentClients,
-        { id: Date.now(), name, email, phone },
-      ])
+      const client = {
+        id: savedClient.id,
+        name: savedClient.nombre,
+        email: savedClient.correo,
+        phone: savedClient.telefono,
+      }
+
+      setClients((currentClients) =>
+        editingClient
+          ? currentClients.map((item) => item.id === client.id ? client : item)
+          : [...currentClients, client],
+      )
+      navigateTo('/clientes')
+    } catch (error) {
+      console.error('No se pudo guardar el cliente en la API.', error)
+      setMutationError(
+        error instanceof Error
+          ? `No se pudo guardar el cliente: ${error.message}`
+          : 'No se pudo guardar el cliente. Inténtalo de nuevo.',
+      )
+    } finally {
+      setIsSaving(false)
     }
-    navigateTo('/clientes')
   }
 
-  const deleteClient = (client: Client) => {
+  const deleteClient = async (client: Client) => {
     const confirmed = window.confirm(
       `¿Seguro que deseas eliminar al cliente ${client.name}?`,
     )
@@ -95,9 +119,23 @@ function ListaClientes({ path, onNavigate, navigateTo }: ListaClientesProps) {
     )
     if (!confirmedAgain) return
 
-    setClients((currentClients) =>
-      currentClients.filter((item) => item.id !== client.id),
-    )
+    setMutationError('')
+    setIsSaving(true)
+    try {
+      await requestApi(`/clientes/${client.id}/`, { method: 'DELETE' })
+      setClients((currentClients) =>
+        currentClients.filter((item) => item.id !== client.id),
+      )
+    } catch (error) {
+      console.error('No se pudo eliminar el cliente en la API.', error)
+      setMutationError(
+        error instanceof Error
+          ? `No se pudo eliminar el cliente: ${error.message}`
+          : 'No se pudo eliminar el cliente. Inténtalo de nuevo.',
+      )
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   if (isNewClient || editingClient) {
@@ -105,6 +143,8 @@ function ListaClientes({ path, onNavigate, navigateTo }: ListaClientesProps) {
       <ClientForm
         initialClient={editingClient}
         onSave={saveClient}
+        isSaving={isSaving}
+        mutationError={mutationError}
         onCancel={onNavigate}
         onNavigate={onNavigate}
       />
@@ -163,7 +203,8 @@ function ListaClientes({ path, onNavigate, navigateTo }: ListaClientesProps) {
                 <button
                   className="danger-button"
                   type="button"
-                  onClick={() => deleteClient(client)}
+                  disabled={isSaving}
+                  onClick={() => void deleteClient(client)}
                 >
                   Eliminar
                 </button>
@@ -179,6 +220,7 @@ function ListaClientes({ path, onNavigate, navigateTo }: ListaClientesProps) {
         </div>
       )}
 
+      {mutationError && <p className="form-error" role="alert">{mutationError}</p>}
       <DataDisclaimer />
       <ApiDisclaimer />
     </section>
@@ -187,7 +229,9 @@ function ListaClientes({ path, onNavigate, navigateTo }: ListaClientesProps) {
 
 type ClientFormProps = {
   initialClient?: Client
-  onSave: (name: string, email: string, phone: string) => void
+  onSave: (name: string, email: string, phone: string) => Promise<void>
+  isSaving: boolean
+  mutationError: string
   onCancel: (event: MouseEvent<HTMLAnchorElement>, destination: string) => void
   onNavigate: (event: MouseEvent<HTMLAnchorElement>, destination: string) => void
 }
@@ -195,6 +239,8 @@ type ClientFormProps = {
 function ClientForm({
   initialClient,
   onSave,
+  isSaving,
+  mutationError,
   onCancel,
   onNavigate,
 }: ClientFormProps) {
@@ -224,7 +270,7 @@ function ClientForm({
     }
 
     setError('')
-    onSave(trimmedName, trimmedEmail, trimmedPhone)
+    void onSave(trimmedName, trimmedEmail, trimmedPhone)
   }
 
   return (
@@ -289,6 +335,7 @@ function ClientForm({
         </label>
 
         {error && <p className="form-error" role="alert">{error}</p>}
+        {mutationError && <p className="form-error" role="alert">{mutationError}</p>}
 
         <div className="form-actions">
           <a
@@ -298,8 +345,8 @@ function ClientForm({
           >
             Descartar cambios
           </a>
-          <button className="primary-button" type="submit">
-            Guardar cambios
+          <button className="primary-button" type="submit" disabled={isSaving}>
+            {isSaving ? 'Guardando…' : 'Guardar cambios'}
           </button>
         </div>
       </form>
@@ -327,9 +374,8 @@ function ApiDisclaimer() {
     <aside className="disclaimer api-disclaimer" aria-label="Aviso sobre la API">
       <span className="disclaimer-icon" aria-hidden="true">i</span>
       <p>
-        <strong>Lectura conectada:</strong> la lista se obtiene desde el backend
-        (API). La creación, edición y eliminación aún no están conectadas y los
-        cambios hechos desde esta página son temporales.
+        <strong>API conectada:</strong> las listas y operaciones de crear,
+        editar y eliminar se guardan en el backend.
       </p>
     </aside>
   )

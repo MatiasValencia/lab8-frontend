@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type MouseEvent } from 'react'
-import { API_BASE_URL } from './api'
+import { API_BASE_URL, requestApi, requestJson } from './api'
 import './lista.css'
 
 type Car = {
@@ -26,6 +26,8 @@ function ListaAutos({ path, onNavigate, navigateTo }: ListaAutosProps) {
   const [cars, setCars] = useState<Car[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
+  const [isSaving, setIsSaving] = useState(false)
+  const [mutationError, setMutationError] = useState('')
   const isNewCar = path === '/automoviles/nuevo'
   const editMatch = path.match(/^\/automoviles\/(\d+)\/editar$/)
   const editingCar = editMatch
@@ -66,23 +68,47 @@ function ListaAutos({ path, onNavigate, navigateTo }: ListaAutosProps) {
     return () => controller.abort()
   }, [])
 
-  const saveCar = (brand: string, model: string, year: number) => {
-    if (editingCar) {
-      setCars((currentCars) =>
-        currentCars.map((car) =>
-          car.id === editingCar.id ? { ...car, brand, model, year } : car,
-        ),
+  const saveCar = async (brand: string, model: string, year: number) => {
+    setIsSaving(true)
+    setMutationError('')
+    const payload = { marca: brand, modelo: model, anio: year }
+
+    try {
+      const savedCar = await requestJson<ApiCar>(
+        editingCar
+          ? `/automoviles/${editingCar.id}/`
+          : '/automoviles/',
+        {
+          method: editingCar ? 'PUT' : 'POST',
+          body: JSON.stringify(payload),
+        },
       )
-    } else {
-      setCars((currentCars) => [
-        ...currentCars,
-        { id: Date.now(), brand, model, year },
-      ])
+      const car = {
+        id: savedCar.id,
+        brand: savedCar.marca,
+        model: savedCar.modelo,
+        year: savedCar.anio,
+      }
+
+      setCars((currentCars) =>
+        editingCar
+          ? currentCars.map((item) => item.id === car.id ? car : item)
+          : [...currentCars, car],
+      )
+      navigateTo('/automoviles')
+    } catch (error) {
+      console.error('No se pudo guardar el automóvil en la API.', error)
+      setMutationError(
+        error instanceof Error
+          ? `No se pudo guardar el automóvil: ${error.message}`
+          : 'No se pudo guardar el automóvil. Inténtalo de nuevo.',
+      )
+    } finally {
+      setIsSaving(false)
     }
-    navigateTo('/automoviles')
   }
 
-  const deleteCar = (car: Car) => {
+  const deleteCar = async (car: Car) => {
     const confirmed = window.confirm(
       `¿Seguro que deseas eliminar el automóvil ${car.brand} ${car.model}?`,
     )
@@ -93,7 +119,21 @@ function ListaAutos({ path, onNavigate, navigateTo }: ListaAutosProps) {
     )
     if (!confirmedAgain) return
 
-    setCars((currentCars) => currentCars.filter((item) => item.id !== car.id))
+    setMutationError('')
+    setIsSaving(true)
+    try {
+      await requestApi(`/automoviles/${car.id}/`, { method: 'DELETE' })
+      setCars((currentCars) => currentCars.filter((item) => item.id !== car.id))
+    } catch (error) {
+      console.error('No se pudo eliminar el automóvil en la API.', error)
+      setMutationError(
+        error instanceof Error
+          ? `No se pudo eliminar el automóvil: ${error.message}`
+          : 'No se pudo eliminar el automóvil. Inténtalo de nuevo.',
+      )
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   if (isNewCar || editingCar) {
@@ -101,6 +141,8 @@ function ListaAutos({ path, onNavigate, navigateTo }: ListaAutosProps) {
       <CarForm
         initialCar={editingCar}
         onSave={saveCar}
+        isSaving={isSaving}
+        mutationError={mutationError}
         onCancel={onNavigate}
         onNavigate={onNavigate}
       />
@@ -157,7 +199,8 @@ function ListaAutos({ path, onNavigate, navigateTo }: ListaAutosProps) {
                 <button
                   className="danger-button"
                   type="button"
-                  onClick={() => deleteCar(car)}
+                  disabled={isSaving}
+                  onClick={() => void deleteCar(car)}
                 >
                   Eliminar
                 </button>
@@ -173,6 +216,7 @@ function ListaAutos({ path, onNavigate, navigateTo }: ListaAutosProps) {
         </div>
       )}
 
+      {mutationError && <p className="form-error" role="alert">{mutationError}</p>}
       <ApiDisclaimer />
     </section>
   )
@@ -180,12 +224,21 @@ function ListaAutos({ path, onNavigate, navigateTo }: ListaAutosProps) {
 
 type CarFormProps = {
   initialCar?: Car
-  onSave: (brand: string, model: string, year: number) => void
+  onSave: (brand: string, model: string, year: number) => Promise<void>
+  isSaving: boolean
+  mutationError: string
   onCancel: (event: MouseEvent<HTMLAnchorElement>, destination: string) => void
   onNavigate: (event: MouseEvent<HTMLAnchorElement>, destination: string) => void
 }
 
-function CarForm({ initialCar, onSave, onCancel, onNavigate }: CarFormProps) {
+function CarForm({
+  initialCar,
+  onSave,
+  isSaving,
+  mutationError,
+  onCancel,
+  onNavigate,
+}: CarFormProps) {
   const [brand, setBrand] = useState(initialCar?.brand ?? '')
   const [model, setModel] = useState(initialCar?.model ?? '')
   const [year, setYear] = useState(String(initialCar?.year ?? new Date().getFullYear()))
@@ -201,7 +254,7 @@ function CarForm({ initialCar, onSave, onCancel, onNavigate }: CarFormProps) {
     }
 
     setError('')
-    onSave(brand.trim(), model.trim(), parsedYear)
+    void onSave(brand.trim(), model.trim(), parsedYear)
   }
 
   return (
@@ -261,6 +314,7 @@ function CarForm({ initialCar, onSave, onCancel, onNavigate }: CarFormProps) {
         </label>
 
         {error && <p className="form-error" role="alert">{error}</p>}
+        {mutationError && <p className="form-error" role="alert">{mutationError}</p>}
 
         <div className="form-actions">
           <a
@@ -270,8 +324,8 @@ function CarForm({ initialCar, onSave, onCancel, onNavigate }: CarFormProps) {
           >
             Descartar cambios
           </a>
-          <button className="primary-button" type="submit">
-            Guardar cambios
+          <button className="primary-button" type="submit" disabled={isSaving}>
+            {isSaving ? 'Guardando…' : 'Guardar cambios'}
           </button>
         </div>
       </form>
@@ -286,9 +340,8 @@ function ApiDisclaimer() {
     <aside className="disclaimer api-disclaimer" aria-label="Aviso sobre la API">
       <span className="disclaimer-icon" aria-hidden="true">i</span>
       <p>
-        <strong>Lectura conectada:</strong> la lista se obtiene desde el backend
-        (API). La creación, edición y eliminación aún no están conectadas y los
-        cambios hechos desde esta página son temporales.
+        <strong>API conectada:</strong> las listas y operaciones de crear,
+        editar y eliminar se guardan en el backend.
       </p>
     </aside>
   )

@@ -14,11 +14,35 @@ function renderListaClientes(
   initialPath = '/clientes',
   apiClients: { id: number; nombre: string; correo: string; telefono: string }[] = [],
 ) {
+  const clients = [...apiClients]
   vi.stubGlobal(
     'fetch',
-    vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => apiClients,
+    vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const path = String(input)
+      const method = init.method ?? 'GET'
+
+      if (method === 'GET') {
+        return { ok: true, status: 200, json: async () => clients }
+      }
+      if (method === 'DELETE') {
+        const id = Number(path.split('/').filter(Boolean).at(-1))
+        const index = clients.findIndex((client) => client.id === id)
+        if (index >= 0) clients.splice(index, 1)
+        return { ok: true, status: 204, text: async () => '' }
+      }
+
+      const payload = JSON.parse(String(init.body)) as Omit<
+        (typeof clients)[number],
+        'id'
+      >
+      const id = Number(path.split('/').filter(Boolean).at(-1))
+      const client = { id: method === 'POST' ? 100 : id, ...payload }
+      if (method === 'POST') clients.push(client)
+      else {
+        const index = clients.findIndex((item) => item.id === id)
+        if (index >= 0) clients[index] = client
+      }
+      return { ok: true, status: 200, json: async () => client }
     }),
   )
 
@@ -66,6 +90,17 @@ describe('ListaClientes', () => {
     expect(screen.getByRole('heading', { name: 'Camila Pérez' })).toBeInTheDocument()
     expect(screen.getByText('camila@example.cl · +56912345678'))
       .toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringMatching(/\/clientes\/$/),
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          nombre: 'Camila Pérez',
+          correo: 'camila@example.cl',
+          telefono: '+56912345678',
+        }),
+      }),
+    )
   })
 
   it('carga clientes desde la API y adapta sus campos', async () => {
@@ -157,6 +192,17 @@ describe('ListaClientes', () => {
     expect(screen.getByRole('heading', { name: 'Camila Pérez' })).toBeInTheDocument()
     expect(screen.queryByText('c@example.cl · +56912345678'))
       .not.toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringMatching(/\/clientes\/100\/$/),
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({
+          nombre: 'Camila Pérez',
+          correo: 'camila@example.cl',
+          telefono: '+56987654321',
+        }),
+      }),
+    )
   })
 
   it('elimina el cliente solo tras las dos confirmaciones', async () => {
@@ -179,5 +225,9 @@ describe('ListaClientes', () => {
     confirm.mockReturnValue(true)
     await user.click(screen.getByRole('button', { name: 'Eliminar' }))
     expect(screen.getByText('Aún no hay clientes')).toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringMatching(/\/clientes\/100\/$/),
+      expect.objectContaining({ method: 'DELETE' }),
+    )
   })
 })
